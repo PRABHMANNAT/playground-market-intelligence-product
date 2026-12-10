@@ -68,6 +68,13 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Run on everything except static assets and auth callback handling.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|auth/callback|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // API handlers authenticate themselves. Public files and unrelated pages do not
+  // need a proxy invocation, including font, PDF and JSON asset requests.
+  matcher: [
+    "/founder/:path*", "/tester/:path*", "/student/:path*", "/recruiter/:path*",
+    "/settings/:path*", "/analyse-profile/:path*", "/candidates/:path*",
+    "/chat/:path*", "/compare/:path*", "/interview-pack/:path*",
+    "/interviews/:path*", "/job/:path*", "/job-brief/:path*",
+    "/pm/:path*", "/results/:path*",
+  ],
 }

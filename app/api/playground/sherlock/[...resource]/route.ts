@@ -1,3 +1,4 @@
+import { searchEvents } from "@/lib/sherlock-beta/events"
 import { localFounder, localLanding, saveLocalContext } from "@/lib/sherlock-beta/local-founder"
 import { timingSafeEqual } from "node:crypto"
 import { z } from "zod"
@@ -79,35 +80,6 @@ async function resultProfile(owner:string,job:string,profile:string) {
   if(!detail) throw new ApiError(404,"This profile is unavailable.")
   return { profile:detail, reason:result.reason }
 }
-function events(request:Request,owner:string,id:string) {
-  const encoder=new TextEncoder()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let cancelled=false
-  const stream=new ReadableStream({
-    start(controller) {
-      const started=Date.now()
-      let previous=""
-      const poll=async()=>{
-        if(cancelled || request.signal.aborted) {if(!cancelled) controller.close();return}
-        try{
-          const data=await snapshot(owner,id)
-          if(cancelled) return
-          const json=JSON.stringify(data)
-          if(json!==previous){controller.enqueue(encoder.encode("data: "+json+"\n\n"));previous=json}
-          else controller.enqueue(encoder.encode(": pending\n\n"))
-          if(!data.job || !["queued","running"].includes(data.job.state) || Date.now()-started>24000){
-            controller.close();return
-          }
-          timer=setTimeout(poll,1800)
-        }catch{if(!cancelled)controller.close()}
-      }
-      void poll()
-    },
-    cancel(){cancelled=true;clearTimeout(timer)},
-  })
-  return new Response(stream,{headers:{"Content-Type":"text/event-stream","Cache-Control":"private, no-store, no-transform","X-Accel-Buffering":"no"}})
-}
-
 export async function GET(request:Request,{params}:Route) {
   try{
     const [kind,id,job]= (await params).resource
@@ -132,7 +104,7 @@ export async function GET(request:Request,{params}:Route) {
         return response(checked(await db.from("pg_sherlock_jobs").select("id,prompt,state,created_at").eq("owner",user.id).eq("conversation",id).order("created_at",{ascending:false}).limit(80)))
       }
       case "searches": return response(await snapshot(user.id,uuid.parse(id),uuid.parse(job)))
-      case "events": await ownedConversation(user.id,uuid.parse(id)); return events(request,user.id,id)
+      case "events": await ownedConversation(user.id,uuid.parse(id)); return searchEvents(request,()=>snapshot(user.id,id))
       case "profiles": return response(await resultProfile(user.id,uuid.parse(job),uuid.parse(id)))
       case "saved": return response(checked(await db.from("pg_sherlock_saved")
         .select("profile:pg_sherlock_profiles!inner(id,name,role,organization,permission)").eq("owner",user.id)

@@ -555,30 +555,16 @@ export function retrieveTopChunks(requirement: Requirement, chunks: ArtifactChun
 
 export function chunkText(text: string, source: ArtifactChunk["source"], baseUrl?: string): ArtifactChunk[] {
   const chunks: ArtifactChunk[] = []
-  const lines = text.split("\n")
-  let buffer = ""
-  let chunkIndex = 0
-
-  for (const line of lines) {
-    buffer += line + "\n"
-    if (buffer.length >= 800) {
-      chunks.push({
-        id: `${source}-chunk-${chunkIndex++}`,
-        source,
-        url: baseUrl,
-        text: buffer.trim(),
-      })
-      buffer = ""
+  let offset = 0
+  while (offset < text.length) {
+    let end = Math.min(offset + 800, text.length)
+    if (end < text.length) {
+      const boundary = Math.max(text.lastIndexOf("\n", end), text.lastIndexOf(" ", end))
+      if (boundary > offset + 400) end = boundary
     }
-  }
-
-  if (buffer.trim()) {
-    chunks.push({
-      id: `${source}-chunk-${chunkIndex}`,
-      source,
-      url: baseUrl,
-      text: buffer.trim(),
-    })
+    const content = text.slice(offset, end).trim()
+    if (content) chunks.push({ id: `${source}-chunk-${chunks.length}`, source, url: baseUrl, text: content })
+    offset = end
   }
 
   return chunks

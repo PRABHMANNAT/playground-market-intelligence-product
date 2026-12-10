@@ -1,0 +1,28 @@
+import { afterEach, expect, it, vi } from "vitest"
+import { visibleEvents } from "./visible-events"
+afterEach(() => vi.unstubAllGlobals())
+it("disconnects hidden workspaces, resumes visible workspaces and cleans up", () => {
+  const document = Object.assign(new EventTarget(), { hidden: false })
+  const close = vi.fn(), changed = vi.fn(), connect = vi.fn()
+  vi.stubGlobal("document", document)
+  vi.stubGlobal("EventSource", class { close = close; onmessage = null; constructor() { connect() } })
+  const stop = visibleEvents("/events", vi.fn(), changed)
+  expect(connect).toHaveBeenCalledTimes(1)
+  document.hidden = true; document.dispatchEvent(new Event("visibilitychange"))
+  expect(close).toHaveBeenCalledTimes(1)
+  expect(changed).toHaveBeenLastCalledWith(null)
+  document.hidden = false; document.dispatchEvent(new Event("visibilitychange"))
+  expect(connect).toHaveBeenCalledTimes(2)
+  stop()
+  document.dispatchEvent(new Event("visibilitychange"))
+  expect(connect).toHaveBeenCalledTimes(2)
+  expect(close).toHaveBeenCalledTimes(2)
+})
+it("does not open a stream for an initially hidden tab", () => {
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { hidden: true }))
+  const connect = vi.fn()
+  vi.stubGlobal("EventSource", class { constructor() { connect() } })
+  const stop = visibleEvents("/events", vi.fn(), vi.fn())
+  expect(connect).not.toHaveBeenCalled()
+  stop()
+})

@@ -110,65 +110,63 @@ export async function fetchUrlText(url: string): Promise<FetchResult> {
     return { ok: false, error: validation.error }
   }
 
+  const controller = new AbortController()
+  // Keep the deadline active through redirects AND body consumption.
+  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS)
-
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "FORGE-Bot/1.0 (candidate-analysis)",
-        Accept: "text/html,application/xhtml+xml,text/plain",
-      },
-      redirect: "follow",
-    })
-
-    clearTimeout(timeout)
-
-    if (!response.ok) {
-      return { ok: false, error: `HTTP ${response.status}` }
+    let current = validation.parsed.toString()
+    let response: Response | undefined
+    for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+      response = await fetch(current, {
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "FORGE-Bot/1.0 (candidate-analysis)",
+          Accept: "text/html,application/xhtml+xml,text/plain",
+        },
+        redirect: "manual",
+        cache: "no-store",
+      })
+      if (![301, 302, 303, 307, 308].includes(response.status)) break
+      await response.body?.cancel()
+      if (redirects === MAX_REDIRECTS) return { ok: false, error: "Too many redirects" }
+      const location = response.headers.get("location")
+      if (!location) return { ok: false, error: "Redirect has no location" }
+      const target = new URL(location, current).toString()
+      const next = validateUrl(target)
+      if (!next.valid) return { ok: false, error: `Redirect to blocked URL: ${next.error}` }
+      current = target
     }
-
-    const contentType = response.headers.get("content-type")
-    if (!isAllowedContentType(contentType)) {
-      return { ok: false, error: `Blocked content type: ${contentType || "unknown"}` }
+    if (!response) return { ok: false, error: "No response" }
+    if (!response.ok || !isAllowedContentType(response.headers.get("content-type"))) {
+      await response.body?.cancel()
+      return { ok: false, error: !response.ok ? `HTTP ${response.status}` : "Blocked content type" }
     }
-
-    const finalUrl = response.url
-    if (finalUrl && finalUrl !== url) {
-      const finalValidation = validateUrl(finalUrl)
-      if (!finalValidation.valid) {
-        return { ok: false, error: `Redirect to blocked URL: ${finalValidation.error}` }
-      }
-    }
-    // If finalUrl is empty, we still got a valid response so continue
-
-    const contentLength = response.headers.get("content-length")
-    if (contentLength && Number.parseInt(contentLength) > MAX_CONTENT_LENGTH) {
+    if (Number(response.headers.get("content-length")) > MAX_CONTENT_LENGTH) {
+      await response.body?.cancel()
       return { ok: false, error: "Content too large" }
     }
-
-    const html = await response.text()
-    if (html.length > MAX_CONTENT_LENGTH) {
-      return { ok: false, error: "Content too large" }
+    if (!response.body) return { ok: false, error: "Empty response" }
+    reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let html = "", bytes = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > MAX_CONTENT_LENGTH) return { ok: false, error: "Content too large" }
+      html += decoder.decode(value, { stream: true })
     }
-
-    // Extract title
+    html += decoder.decode()
     const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i)
-    const title = titleMatch ? titleMatch[1].trim() : undefined
-
-    // Strip scripts, styles, and HTML tags to get visible text
-    const text = htmlToText(html)
-
-    return { ok: true, text, title }
+    return { ok: true, text: htmlToText(html), title: titleMatch?.[1].trim() }
   } catch (error) {
-    if (error instanceof Error) {
-      if (error.name === "AbortError") {
-        return { ok: false, error: "Request timeout" }
-      }
-      return { ok: false, error: error.message }
-    }
-    return { ok: false, error: "Unknown fetch error" }
+    if (controller.signal.aborted) return { ok: false, error: "Request timeout" }
+    return { ok: false, error: error instanceof Error ? error.message : "Unknown fetch error" }
+  } finally {
+    clearTimeout(timeout)
+    await reader?.cancel().catch(() => {})
+    reader?.releaseLock()
   }
 }
 

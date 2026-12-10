@@ -7,6 +7,7 @@ import { ScanPress } from "../founder-demo/scan-press"
 import shell from "../founder-demo/sherlock-recruitment.module.css"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { signInHref } from "@/lib/playground/routes"
+import { visibleEvents } from "@/lib/sherlock-beta/visible-events"
 import { errorText, sherlockApi, sherlockFetch } from "@/lib/sherlock-beta/http"
 import { demoSherlockFetch } from "@/lib/sherlock-beta/browser-demo"
 import { defaultResultView, readResultRefinement, refineResults, updateResultView, type ResultView } from "@/lib/sherlock-beta/refinements"
@@ -95,10 +96,8 @@ export function SherlockWorkspace({access,demo=false}:{access:Access;demo?:boole
         .catch(error=>setProblem(errorText(error))),240)
       return ()=>clearInterval(timer)
     }
-    const source=new EventSource(sherlockApi+"/events/"+conversation)
-    stream.current=source
-    source.onmessage=event=>setSnapshot(JSON.parse(event.data))
-    return ()=>{source.close();if(stream.current===source)stream.current=null}
+    return visibleEvents(sherlockApi+"/events/"+conversation,
+      event=>setSnapshot(JSON.parse(event.data)),source=>{stream.current=source})
   },[active,conversation,pastId,demo,request])
   useEffect(()=>{
     const pane=log.current

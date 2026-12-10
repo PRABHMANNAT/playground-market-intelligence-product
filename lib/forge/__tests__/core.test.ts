@@ -1,5 +1,5 @@
 /**
- * FORGE v2 Core Scoring Tests
+ * FORGE v3 Core Scoring Tests
  * Run with: npx vitest run lib/forge/__tests__/core.test.ts
  */
 
@@ -54,7 +54,7 @@ describe("scoreRequirement", () => {
     expect(scoreRequirement(items)).toBe(0.7) // 0.7 * 1 * 1 * 1
   })
 
-  it("returns 0 for CLAIM_ONLY", () => {
+  it("counts claims toward total score but excludes them from verified score", () => {
     const items: EvidenceItem[] = [
       {
         requirementId: "req-1",
@@ -66,10 +66,11 @@ describe("scoreRequirement", () => {
         source: "resume",
       },
     ]
-    expect(scoreRequirement(items)).toBe(0) // 0.0 * 1 * 1 * 1
+    expect(scoreRequirement(items)).toBe(0.15)
+    expect(scoreRequirement(items, true)).toBe(0)
   })
 
-  it("returns best score when multiple items", () => {
+  it("blends the strongest evidence items", () => {
     const items: EvidenceItem[] = [
       {
         requirementId: "req-1",
@@ -90,8 +91,8 @@ describe("scoreRequirement", () => {
         source: "github",
       },
     ]
-    // Best is VERIFIED_ARTIFACT: 1.0 * 0.8 * 0.9 * 0.7 = 0.504
-    expect(scoreRequirement(items)).toBeCloseTo(0.504, 2)
+    // v3 blends the strongest items and softens the recency penalty.
+    expect(scoreRequirement(items)).toBeCloseTo(0.451616927, 6)
   })
 })
 
@@ -218,7 +219,7 @@ describe("verifyEvidenceSnippets", () => {
 
     const result = verifyEvidenceSnippets(evidence, chunks, false)
     expect(result.items[0].proofTier).toBe("STRONG_SIGNAL") // Downgraded
-    expect(result.items[0].strength).toBe(0.3)
+    expect(result.items[0].strength).toBe(0.5)
     expect(result.items[0].notes).toContain("downgraded")
   })
 
