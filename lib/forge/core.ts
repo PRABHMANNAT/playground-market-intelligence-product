@@ -559,8 +559,9 @@ export function chunkText(text: string, source: ArtifactChunk["source"], baseUrl
   while (offset < text.length) {
     let end = Math.min(offset + 800, text.length)
     if (end < text.length) {
-      const boundary = Math.max(text.lastIndexOf("\n", end), text.lastIndexOf(" ", end))
-      if (boundary > offset + 400) end = boundary
+      const window = text.slice(offset, end)
+      const boundary = Math.max(window.lastIndexOf("\n"), window.lastIndexOf(" "))
+      if (boundary > 400) end = offset + boundary
     }
     const content = text.slice(offset, end).trim()
     if (content) chunks.push({ id: `${source}-chunk-${chunks.length}`, source, url: baseUrl, text: content })
